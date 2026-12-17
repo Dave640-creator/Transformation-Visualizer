@@ -715,7 +715,8 @@ $("pre2").onchange = e => { if (PRE2[e.target.value]) setState2(PRE2[e.target.va
 const D3 = { tx:0, ty:0, tz:0, rx:0, ry:0, rz:0, sx:1, sy:1, sz:1, hxy:0, hxz:0, hyx:0, ref:"none", order:"XYZ" };
 const S3 = { ...D3 }, sl3 = {};
 // 3D sliders that are shared with the 2D lab when the shape is linked (same xy plane)
-const MAP3 = { rz:"rot", sx:"sx", sy:"sy", hxy:"shx", hyx:"shy" };
+// FIX: tx and ty are now shared too, so moving in 3D also moves the shape in 2D
+const MAP3 = { tx:"tx", ty:"ty", rz:"rot", sx:"sx", sy:"sy", hxy:"shx", hyx:"shy" };
 let scene, cam, ren, ctl3, mesh, ghost, grid3, axes3, ready3 = false;
 const rad = d => d * Math.PI / 180;
 function matrix3(s, t = 1){
@@ -1143,7 +1144,8 @@ function syncLink(){
 }
 $("link3").onchange = () => { if ($("link3").checked) syncLink(); else unlink3(); };
 function unlink3(){ // keep what you see: copy the shared values into the 3D sliders
-  Object.entries(MAP3).forEach(([k, sk]) => S3[k] = state[sk]); S3.tx += state.tx; S3.ty += state.ty;
+  // FIX: tx and ty are in MAP3 now, so they are copied here already (no extra += needed)
+  Object.entries(MAP3).forEach(([k, sk]) => S3[k] = state[sk]);
   $("info3").textContent = ""; syncUI3(); update3();
 }
 function syncUI2(){
@@ -1259,7 +1261,9 @@ function bind3Drag(dom){
     const pt = hit3(e, dom); if (!pt) return;                                // empty space: normal orbit
     if (lock.on){ if (!lock.warned){ lock.warned = true; toast("Shape is locked. Press Unlock to move it."); } return; }
     anim3.reset(); ctl3.enabled = false;                                     // stop orbit while we hold the object
-    Object.assign(drag3, { id: e.pointerId, p0: pt.clone(), t0: { x: S3.tx, y: S3.ty, z: S3.tz },
+    // FIX: when linked, the move lives in the 2D state, so start from there
+    Object.assign(drag3, { id: e.pointerId, p0: pt.clone(),
+      t0: $("link3").checked ? { x: state.tx, y: state.ty, z: S3.tz } : { x: S3.tx, y: S3.ty, z: S3.tz },
       plane: new THREE.Plane().setFromNormalAndCoplanarPoint(cam.getWorldDirection(new THREE.Vector3()), pt) });
     try { dom.setPointerCapture(e.pointerId); } catch (err) { /* fine */ }
     dom.style.cursor = "grabbing";
@@ -1270,8 +1274,15 @@ function bind3Drag(dom){
       rc.setFromCamera(new THREE.Vector2((e.clientX - r.left) / r.width * 2 - 1, -((e.clientY - r.top) / r.height * 2 - 1)), cam);
       if (rc.ray.intersectPlane(drag3.plane, p)){
         p.sub(drag3.p0);
-        S3.tx = c(drag3.t0.x + p.x); S3.ty = c(drag3.t0.y + p.y); S3.tz = c(drag3.t0.z + p.z);
-        ["tx", "ty", "tz"].forEach(k => sl3[k].r.value = sl3[k].n.value = S3[k]);
+        const nx = c(drag3.t0.x + p.x), ny = c(drag3.t0.y + p.y), lk = $("link3").checked;
+        if (lk){ // FIX: write into the 2D state so the 2D lab follows
+          state.tx = nx; state.ty = ny;
+          sliders.tx.range.value = sliders.tx.num.value = nx;
+          sliders.ty.range.value = sliders.ty.num.value = ny;
+        } else { S3.tx = nx; S3.ty = ny; }
+        S3.tz = c(drag3.t0.z + p.z); // z only exists in 3D
+        ["tx", "ty"].forEach(k => sl3[k].r.value = sl3[k].n.value = lk ? state[k] : S3[k]);
+        sl3.tz.r.value = sl3.tz.n.value = S3.tz;
         update3();
       }
     } else if (!ptr3.size && e.pointerType === "mouse") dom.style.cursor = hit3(e, dom) ? (lock.on ? "not-allowed" : "grab") : "";
